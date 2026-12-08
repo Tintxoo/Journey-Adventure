@@ -17,6 +17,7 @@ class Reserva:
     monto_total: Decimal = Decimal("0")
     estado_reserva: str = "pendiente"
     observaciones: str | None = None
+    snapshot_paquete: str | None = None
 
     tabla: ClassVar[str] = "reservas"
     clave_primaria: ClassVar[str] = "id_reserva"
@@ -27,6 +28,7 @@ class Reserva:
             and self.id_usuario > 0
             and self.id_paquete > 0
             and self.cantidad_personas > 0
+            and self.monto_total.is_finite()
             and self.monto_total >= Decimal("0")
             and self.estado_reserva.strip()
         )

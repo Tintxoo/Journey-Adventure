@@ -1,5 +1,11 @@
 # Journey-Adventure
 
+## Requisitos
+
+Se requiere Python 3.10 o posterior y el módulo estándar `sqlite3` (incluido
+normalmente con Python). El programa no tiene dependencias de terceros;
+`requirements.txt` lo documenta para la instalación del entorno.
+
 ## Dominio y persistencia
 
 Las entidades del diagrama UML están en `src/dominio` y sus operaciones CRUD
@@ -87,8 +93,52 @@ Pruebas: `python -m unittest discover -s tests`
 
 ## Menús de consola
 
-Inicia la aplicación con `python -m src.main`. Al comenzar puedes entrar
-directamente al menú Cliente o Administrador; por ahora no se solicita
-autenticación ni se restringe el acceso entre roles. La terminal se limpia al
-redibujar los menús y espera Enter después de cada operación para que puedas
-leer el resultado.
+Inicia la aplicación con `python -m src.main`. El menú principal ofrece
+«Iniciar sesión» y «Registrarse». Después de autenticarte, se detecta el rol y
+se abre el menú correspondiente (Administrador o Cliente); los registros
+nuevos siempre reciben el rol Cliente. Usa Ctrl+C para salir del menú
+principal. Las credenciales iniciales del Administrador son
+`admin@viajesaventura.cl` / `Admin123!`; cámbialas en producción. Las
+contraseñas usan PBKDF2-SHA256 con 310.000 iteraciones y salt aleatorio. Tres
+contraseñas incorrectas bloquean temporalmente la cuenta.
+Durante un formulario, presiona Ctrl+C para cancelar y volver al menú sin
+guardar los cambios.
+Al crear una reserva se muestran los paquetes disponibles agrupados por
+destino. La opción «Mis paquetes reservados» reúne el estado del viaje, las
+fechas, destinos, itinerario y pasajeros en un solo resumen.
+Al reservar se guarda una copia del nombre, fechas, precio por persona,
+destinos e itinerario contratado; cambios posteriores del catálogo no alteran
+el resumen ni el avance de esa reserva. Las bases existentes se actualizan al
+iniciar y reciben una copia inicial de los detalles actualmente disponibles.
+Al crear una reserva puedes autocompletar los datos del pasajero titular con
+tu perfil; su fecha de nacimiento se ingresa manualmente.
+La consulta de avance solo permite elegir paquetes con reservas activas del
+usuario autenticado.
+Puedes cancelar tus reservas antes del inicio del viaje; la cancelación libera
+los cupos, pero el programa no calcula ni procesa reembolsos.
+Las reservas solo están habilitadas para viajes cuya fecha de inicio esté entre
+mañana y dos meses calendario después de la fecha local del ordenador,
+inclusive.
+Solo se ofrecen paquetes con al menos un destino asociado y todos sus destinos
+activos. El costo mostrado y guardado se interpreta como precio por persona.
+
+Al iniciar la aplicación se carga una semilla de demostración idempotente:
+10 cuentas Cliente, 5 destinos y 3 paquetes por destino, con sus itinerarios y
+actividades. Las fechas de paquetes demo sin reservas se recalculan respecto
+de la fecha local del equipo cada vez que se inicia el programa; las fechas de
+paquetes ya reservados se conservan. El administrador
+predeterminado se conserva. Las cuentas demo usan correos
+`usuario01@journeyadventure.cl` a `usuario10@journeyadventure.cl`
+y la contraseña `ViajeDemo123`. Son credenciales solo para desarrollo y deben
+cambiarse o eliminarse antes de usar datos reales.
+El administrador también puede activar/desactivar y desbloquear usuarios, y
+editar o eliminar actividades del itinerario. Tres intentos fallidos bloquean
+la cuenta durante un minuto; el administrador puede desbloquearla manualmente.
+
+Para producción configura antes de iniciar:
+
+```powershell
+$env:VIAJES_AVENTURA_ADMIN_EMAIL="admin@tudominio.cl"
+$env:VIAJES_AVENTURA_ADMIN_PASSWORD="UnaClaveSegura123!"
+py -m src.main
+```

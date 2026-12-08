@@ -8,6 +8,7 @@ from .paquete_turistico_dao import PaqueteTuristicoDAO
 from .pasajero_dao import PasajeroDAO
 from .reserva_dao import ReservaDAO
 from .rol_dao import RolDAO
+from .semilla import sembrar_datos_demo
 from .usuario_dao import UsuarioDAO
 
 __all__ = [
@@ -22,4 +23,5 @@ __all__ = [
     "RolDAO",
     "UsuarioDAO",
     "crear_base_datos",
+    "sembrar_datos_demo",
 ]

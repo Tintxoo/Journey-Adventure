@@ -25,6 +25,7 @@ class Destino:
             self.nombre.strip()
             and self.pais.strip()
             and self.ciudad.strip()
+            and self.costo_base.is_finite()
             and self.costo_base >= Decimal("0")
         )
 

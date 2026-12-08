@@ -21,6 +21,7 @@ class PaqueteDestino:
             and self.id_destino > 0
             and self.orden_itinerario > 0
             and self.dias_estadia > 0
+            and self.costo_asignado.is_finite()
             and self.costo_asignado >= Decimal("0")
         )
 
@@ -30,4 +31,4 @@ class PaqueteDestino:
         self.orden_itinerario = nuevo_orden
 
     def recalcular_subtotal(self) -> Decimal:
-        return self.costo_asignado * self.dias_estadia
+        return self.costo_asignado

@@ -33,8 +33,11 @@ class PaqueteTuristico:
         return bool(
             self.nombre_paquete.strip()
             and self.fecha_fin >= self.fecha_inicio
+            and self.costo_total.is_finite()
             and self.costo_total >= Decimal("0")
             and 0 <= self.cupos_disponibles <= self.cupos_totales
+            and self.estado.strip().casefold()
+            in {"disponible", "no disponible", "cancelado"}
         )
 
     def descontar_cupos(self, personas: int) -> None:

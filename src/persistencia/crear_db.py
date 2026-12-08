@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from pathlib import Path
 
@@ -17,6 +18,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
     documento_identidad TEXT NOT NULL UNIQUE,
     telefono TEXT NOT NULL,
     intentos_fallidos INTEGER NOT NULL CHECK (intentos_fallidos >= 0),
+    bloqueado_hasta TEXT,
     activo INTEGER NOT NULL CHECK (activo IN (0, 1)),
     fecha_registro TEXT NOT NULL
 );
@@ -68,7 +70,8 @@ CREATE TABLE IF NOT EXISTS reservas (
     cantidad_personas INTEGER NOT NULL CHECK (cantidad_personas > 0),
     monto_total TEXT NOT NULL,
     estado_reserva TEXT NOT NULL,
-    observaciones TEXT
+    observaciones TEXT,
+    snapshot_paquete TEXT
 );
 CREATE TABLE IF NOT EXISTS pasajeros (
     id_pasajero INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -92,8 +95,76 @@ def crear_base_datos(
     conexion.row_factory = sqlite3.Row
     conexion.execute("PRAGMA foreign_keys = ON")
     conexion.executescript(_ESQUEMA)
+    _asegurar_columna(conexion, "usuarios", "bloqueado_hasta", "TEXT")
+    _asegurar_columna(conexion, "reservas", "snapshot_paquete", "TEXT")
+    _completar_snapshots_reservas(conexion)
     conexion.commit()
     return conexion
+
+
+def _asegurar_columna(
+    conexion: sqlite3.Connection,
+    tabla: str,
+    columna: str,
+    definicion: str,
+) -> None:
+    columnas = {
+        fila["name"]
+        for fila in conexion.execute(f"PRAGMA table_info({tabla})")
+    }
+    if columna not in columnas:
+        conexion.execute(
+            f"ALTER TABLE {tabla} ADD COLUMN {columna} {definicion}"
+        )
+
+
+def _completar_snapshots_reservas(conexion: sqlite3.Connection) -> None:
+    reservas = conexion.execute(
+        """
+        SELECT r.id_reserva, p.id_paquete, p.nombre_paquete, p.descripcion,
+               p.fecha_inicio, p.fecha_fin, p.costo_total
+        FROM reservas AS r
+        JOIN paquetes_turisticos AS p ON p.id_paquete = r.id_paquete
+        WHERE r.snapshot_paquete IS NULL
+        """
+    ).fetchall()
+    for reserva in reservas:
+        destinos = conexion.execute(
+            """
+            SELECT d.nombre, d.ciudad, d.pais, pd.orden_itinerario,
+                   pd.dias_estadia
+            FROM paquete_destinos AS pd
+            JOIN destinos AS d ON d.id_destino = pd.id_destino
+            WHERE pd.id_paquete = ?
+            ORDER BY pd.orden_itinerario, pd.id_paquete_destino
+            """,
+            (reserva["id_paquete"],),
+        ).fetchall()
+        actividades = conexion.execute(
+            """
+            SELECT nombre, descripcion, dia_relativo
+            FROM actividades_paquete
+            WHERE id_paquete = ?
+            ORDER BY dia_relativo, id_actividad
+            """,
+            (reserva["id_paquete"],),
+        ).fetchall()
+        snapshot = {
+            "nombre": reserva["nombre_paquete"],
+            "descripcion": reserva["descripcion"],
+            "fecha_inicio": reserva["fecha_inicio"],
+            "fecha_fin": reserva["fecha_fin"],
+            "costo_por_persona": reserva["costo_total"],
+            "destinos": [dict(destino) for destino in destinos],
+            "actividades": [dict(actividad) for actividad in actividades],
+        }
+        conexion.execute(
+            "UPDATE reservas SET snapshot_paquete = ? WHERE id_reserva = ?",
+            (
+                json.dumps(snapshot, ensure_ascii=False),
+                reserva["id_reserva"],
+            ),
+        )
 
 
 def main() -> None:

@@ -65,7 +65,7 @@ class RepositorioSQLite:
     def transaccion(self) -> Iterator[None]:
         if self._transaccion_activa:
             raise RuntimeError("No se permiten transacciones anidadas.")
-        self._conexion.execute("BEGIN")
+        self._conexion.execute("BEGIN IMMEDIATE")
         self._transaccion_activa = True
         try:
             yield
@@ -83,6 +83,8 @@ class RepositorioSQLite:
         self._validar_entidad(entidad)
         if isinstance(entidad, ActividadPaquete):
             self._validar_fecha_actividad(entidad)
+        if isinstance(entidad, PaqueteDestino):
+            self._validar_relacion_paquete_destino(entidad)
         clave = tipo.clave_primaria
         if getattr(entidad, clave) is not None:
             raise ValueError(f"{clave} debe ser None al crear una entidad.")
@@ -164,6 +166,14 @@ class RepositorioSQLite:
     def actualizar(self, entidad: Entidad) -> Entidad:
         tipo = type(entidad)
         self._validar_tipo(tipo)
+        if isinstance(entidad, PaqueteTuristico) and entidad.id_paquete is not None:
+            ocupados = self.cupos_reservados(entidad.id_paquete)
+            if entidad.cupos_totales < ocupados:
+                raise ValueError(
+                    "Los cupos totales no pueden ser menores que las plazas "
+                    "reservadas activas."
+                )
+            entidad.cupos_disponibles = entidad.cupos_totales - ocupados
         self._validar_entidad(entidad)
         clave = tipo.clave_primaria
         identificador = getattr(entidad, clave)
@@ -180,8 +190,27 @@ class RepositorioSQLite:
                 raise ValueError(
                     "Las nuevas fechas del paquete dejan actividades fuera de su duración."
                 )
+            asignaciones = self.listar_por(
+                PaqueteDestino,
+                id_paquete=identificador,
+            )
+            duracion_paquete = (
+                entidad.fecha_fin - entidad.fecha_inicio
+            ).days + 1
+            if sum(
+                asignacion.dias_estadia for asignacion in asignaciones
+            ) > duracion_paquete:
+                raise ValueError(
+                    "Las nuevas fechas del paquete son más cortas que las estadías "
+                    "de sus destinos."
+                )
         if isinstance(entidad, ActividadPaquete):
             self._validar_fecha_actividad(entidad)
+        if isinstance(entidad, PaqueteDestino):
+            self._validar_relacion_paquete_destino(
+                entidad,
+                excluir_id=identificador,
+            )
 
         columnas = [campo.name for campo in fields(entidad) if campo.name != clave]
         asignaciones = ", ".join(f"{columna} = ?" for columna in columnas)
@@ -239,6 +268,77 @@ class RepositorioSQLite:
 
     def listar_actividades_paquete(self, id_paquete: int) -> list[ActividadPaquete]:
         return self.listar_por(ActividadPaquete, id_paquete=id_paquete)
+
+    def calcular_costo_paquete(self, id_paquete: int) -> Decimal:
+        paquete = self.obtener(PaqueteTuristico, id_paquete)
+        if paquete is None:
+            raise LookupError(f"No existe paquete con id_paquete={id_paquete}.")
+        asignaciones = self.listar_por(PaqueteDestino, id_paquete=id_paquete)
+        costo = sum(
+            (asignacion.costo_asignado for asignacion in asignaciones),
+            start=Decimal("0"),
+        )
+        return costo
+
+    def cupos_reservados(self, id_paquete: int) -> int:
+        fila = self._conexion.execute(
+            """
+            SELECT COALESCE(SUM(cantidad_personas), 0)
+            FROM reservas
+            WHERE id_paquete = ?
+              AND lower(trim(estado_reserva)) NOT IN ('cancelada', 'anulada')
+            """,
+            (id_paquete,),
+        ).fetchone()
+        return int(fila[0])
+
+    def cancelar_reserva(self, id_reserva: int) -> Reserva:
+        with self.transaccion():
+            reserva = self.obtener(Reserva, id_reserva)
+            if reserva is None:
+                raise LookupError(f"No existe reserva con id_reserva={id_reserva}.")
+            if reserva.estado_reserva.strip().casefold() in {"cancelada", "anulada"}:
+                raise ValueError("La reserva ya estaba cancelada.")
+            paquete = self.obtener(PaqueteTuristico, reserva.id_paquete)
+            if paquete is None:
+                raise LookupError("No existe el paquete asociado a la reserva.")
+
+            reserva.estado_reserva = "cancelada"
+            self.actualizar(reserva)
+            paquete.cupos_disponibles = max(
+                0,
+                paquete.cupos_totales - self.cupos_reservados(paquete.id_paquete),
+            )
+            self.actualizar(paquete)
+        return reserva
+
+    def _validar_relacion_paquete_destino(
+        self,
+        relacion: PaqueteDestino,
+        excluir_id: int | None = None,
+    ) -> None:
+        paquete = self.obtener(PaqueteTuristico, relacion.id_paquete)
+        if paquete is None:
+            raise LookupError(f"No existe paquete con ID {relacion.id_paquete}.")
+        destino = self.obtener(Destino, relacion.id_destino)
+        if destino is None or not destino.disponible:
+            raise ValueError("El destino debe existir y estar disponible.")
+
+        existentes = self.listar_por(PaqueteDestino, id_paquete=relacion.id_paquete)
+        dias_asignados = 0
+        for existente in existentes:
+            if existente.id_paquete_destino == excluir_id:
+                continue
+            dias_asignados += existente.dias_estadia
+            if existente.id_destino == relacion.id_destino:
+                raise ValueError("El destino ya está asociado a este paquete.")
+            if existente.orden_itinerario == relacion.orden_itinerario:
+                raise ValueError("Ese orden ya está ocupado en el itinerario.")
+        duracion_paquete = (paquete.fecha_fin - paquete.fecha_inicio).days + 1
+        if dias_asignados + relacion.dias_estadia > duracion_paquete:
+            raise ValueError(
+                "La estadía asociada a los destinos supera la duración del paquete."
+            )
 
     @staticmethod
     def _codificar(valor: Any) -> Any:

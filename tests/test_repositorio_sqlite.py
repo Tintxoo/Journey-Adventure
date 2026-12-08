@@ -2,6 +2,7 @@ import unittest
 from datetime import date, datetime, timezone
 from dataclasses import replace
 from decimal import Decimal
+import json
 import sqlite3
 import tempfile
 from pathlib import Path
@@ -115,6 +116,7 @@ class RepositorioSQLiteTests(unittest.TestCase):
             self.repositorio.obtener(PaqueteDestino, paquete_destino.id_paquete_destino),
             paquete_destino,
         )
+        self.assertEqual(paquete_destino.recalcular_subtotal(), Decimal("125.50"))
         self.assertEqual(
             self.repositorio.obtener(Reserva, reserva.id_reserva).observaciones, None
         )
@@ -364,6 +366,142 @@ class RepositorioSQLiteTests(unittest.TestCase):
         )
         self.assertFalse(self.repositorio.eliminar(Destino, -1))
 
+    def test_relaciones_paquete_destino_no_admiten_duplicados_ni_exceder_duracion(
+        self,
+    ) -> None:
+        paquete = self.repositorio.crear(
+            PaqueteTuristico(
+                nombre_paquete="Circuito",
+                fecha_inicio=date(2026, 8, 1),
+                fecha_fin=date(2026, 8, 3),
+                costo_total=Decimal("100"),
+                cupos_totales=4,
+                cupos_disponibles=4,
+            )
+        )
+        destino_uno = self.repositorio.crear(
+            Destino(nombre="Lago", pais="Chile", ciudad="Pucón")
+        )
+        destino_dos = self.repositorio.crear(
+            Destino(nombre="Volcán", pais="Chile", ciudad="Pucón")
+        )
+        self.repositorio.crear(
+            PaqueteDestino(
+                id_paquete=paquete.id_paquete,
+                id_destino=destino_uno.id_destino,
+                orden_itinerario=1,
+                dias_estadia=2,
+            )
+        )
+
+        with self.assertRaisesRegex(ValueError, "ya está asociado"):
+            self.repositorio.crear(
+                PaqueteDestino(
+                    id_paquete=paquete.id_paquete,
+                    id_destino=destino_uno.id_destino,
+                    orden_itinerario=2,
+                    dias_estadia=1,
+                )
+            )
+        with self.assertRaisesRegex(ValueError, "orden ya está ocupado"):
+            self.repositorio.crear(
+                PaqueteDestino(
+                    id_paquete=paquete.id_paquete,
+                    id_destino=destino_dos.id_destino,
+                    orden_itinerario=1,
+                    dias_estadia=1,
+                )
+            )
+        with self.assertRaisesRegex(ValueError, "supera la duración"):
+            self.repositorio.crear(
+                PaqueteDestino(
+                    id_paquete=paquete.id_paquete,
+                    id_destino=destino_dos.id_destino,
+                    orden_itinerario=2,
+                    dias_estadia=2,
+                )
+            )
+
+    def test_inicializacion_migra_columnas_y_rellena_snapshot_antiguo(self) -> None:
+        with tempfile.TemporaryDirectory() as directorio:
+            ruta = Path(directorio) / "journey.sqlite3"
+            repositorio = RepositorioSQLite(ruta)
+            rol = repositorio.crear(Rol(nombre_rol="Cliente"))
+            usuario = repositorio.crear(
+                Usuario(
+                    id_rol=rol.id_rol,
+                    nombre_completo="Ana",
+                    email="ana.migracion@example.com",
+                    password_hash="hash",
+                    documento_identidad="DOC-MIGRACION",
+                )
+            )
+            destino = repositorio.crear(
+                Destino(nombre="Lago", pais="Chile", ciudad="Pucón")
+            )
+            paquete = repositorio.crear(
+                PaqueteTuristico(
+                    nombre_paquete="Viaje anterior",
+                    descripcion="Descripción guardada",
+                    fecha_inicio=date(2026, 8, 1),
+                    fecha_fin=date(2026, 8, 2),
+                    costo_total=Decimal("250"),
+                    cupos_totales=4,
+                    cupos_disponibles=3,
+                )
+            )
+            repositorio.crear(
+                PaqueteDestino(
+                    id_paquete=paquete.id_paquete,
+                    id_destino=destino.id_destino,
+                    orden_itinerario=1,
+                    dias_estadia=2,
+                )
+            )
+            repositorio.crear(
+                ActividadPaquete(
+                    id_paquete=paquete.id_paquete,
+                    nombre="Excursión",
+                    dia_relativo=1,
+                )
+            )
+            reserva = repositorio.crear(
+                Reserva(
+                    codigo_reserva="RES-MIGRACION",
+                    id_usuario=usuario.id_usuario,
+                    id_paquete=paquete.id_paquete,
+                    monto_total=Decimal("250"),
+                )
+            )
+            repositorio.cerrar()
+
+            conexion = sqlite3.connect(ruta)
+            conexion.execute("ALTER TABLE usuarios DROP COLUMN bloqueado_hasta")
+            conexion.execute("ALTER TABLE reservas DROP COLUMN snapshot_paquete")
+            conexion.close()
+
+            with RepositorioSQLite(ruta) as migrado:
+                reserva_migrada = migrado.obtener(Reserva, reserva.id_reserva)
+                usuario_migrado = migrado.obtener(Usuario, usuario.id_usuario)
+                snapshot = json.loads(reserva_migrada.snapshot_paquete)
+                self.assertIsNone(usuario_migrado.bloqueado_hasta)
+                self.assertEqual(snapshot["nombre"], "Viaje anterior")
+                self.assertEqual(snapshot["costo_por_persona"], "250")
+                self.assertEqual(snapshot["destinos"][0]["nombre"], "Lago")
+                self.assertEqual(snapshot["actividades"][0]["nombre"], "Excursión")
+
+    def test_password_hash_verifica_sin_almacenar_texto_plano(self) -> None:
+        usuario = Usuario(
+            id_rol=1,
+            nombre_completo="Ana",
+            email="ana@example.com",
+            password_hash=Usuario.crear_password_hash("Secreto123!"),
+            documento_identidad="DOC-1",
+        )
+        self.assertNotIn("Secreto123!", usuario.password_hash)
+        self.assertTrue(usuario.verificar_password("Secreto123!"))
+        self.assertFalse(usuario.verificar_password("incorrecta"))
+
     def test_rechaza_entidades_invalidas(self) -> None:
         with self.assertRaises(ValueError):
             self.repositorio.crear(Rol(nombre_rol=" "))
@@ -379,12 +517,42 @@ class RepositorioSQLiteTests(unittest.TestCase):
                 )
             )
 
+        with self.assertRaises(ValueError):
+            self.repositorio.crear(
+                Destino(
+                    nombre="Destino",
+                    pais="Chile",
+                    ciudad="Santiago",
+                    costo_base=Decimal("NaN"),
+                )
+            )
+
+        with self.assertRaises(ValueError):
+            self.repositorio.crear(
+                PaqueteTuristico(
+                    nombre_paquete="Estado inválido",
+                    costo_total=Decimal("100"),
+                    estado="cualquier estado",
+                )
+            )
+
+        with self.assertRaises(ValueError):
+            self.repositorio.crear(
+                Pasajero(
+                    id_reserva=1,
+                    nombre_completo="Ana",
+                    documento_identidad="DOC-FUTURO",
+                    fecha_nacimiento=date(date.today().year + 1, 1, 1),
+                )
+            )
+
     def test_crea_roles_predeterminados_con_permisos_idempotentemente(self) -> None:
         roles = RolDAO(self.repositorio).crear_predeterminados()
         cliente, administrador = roles
 
         self.assertEqual(cliente.nombre_rol, "Cliente")
         self.assertTrue(cliente.tiene_permiso("reserva.crear"))
+        self.assertTrue(cliente.tiene_permiso("reserva.cancelar_propia"))
         self.assertTrue(cliente.tiene_permiso("reserva.consultar_historial_propio"))
         self.assertTrue(cliente.tiene_permiso("paquete.consultar_avance"))
         self.assertFalse(cliente.tiene_permiso("destino.crear"))
@@ -392,6 +560,7 @@ class RepositorioSQLiteTests(unittest.TestCase):
         self.assertEqual(administrador.nombre_rol, "Administrador")
         self.assertTrue(administrador.tiene_permiso("destino.modificar"))
         self.assertTrue(administrador.tiene_permiso("paquete.crear"))
+        self.assertTrue(administrador.tiene_permiso("usuario.desbloquear"))
         self.assertFalse(administrador.tiene_permiso("reserva.crear"))
         rol_guardado = self.repositorio.obtener(Rol, administrador.id_rol)
         self.assertEqual(

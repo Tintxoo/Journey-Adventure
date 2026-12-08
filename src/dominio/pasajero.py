@@ -17,4 +17,9 @@ class Pasajero:
     clave_primaria: ClassVar[str] = "id_pasajero"
 
     def validar_datos(self) -> bool:
-        return bool(self.nombre_completo.strip() and self.documento_identidad.strip())
+        return bool(
+            self.id_reserva > 0
+            and self.nombre_completo.strip()
+            and self.documento_identidad.strip()
+            and self.fecha_nacimiento <= date.today()
+        )

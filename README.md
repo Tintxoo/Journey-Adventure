@@ -141,4 +141,14 @@ Para producción configura antes de iniciar:
 $env:VIAJES_AVENTURA_ADMIN_EMAIL="admin@tudominio.cl"
 $env:VIAJES_AVENTURA_ADMIN_PASSWORD="UnaClaveSegura123!"
 py -m src.main
+
+## Uso crítico de Inteligencia Artificial
+
+Durante el desarrollo del proyecto se utilizaron herramientas de IA generativa como apoyo específico para estructurar los menús de consola (`src/presentacion/`). Cada propuesta sugerida fue auditada línea por línea, aplicando las siguientes mejoras técnicas y de seguridad:
+
+* **Autenticación (`menu_principal.py`):** Se reemplazó la lectura de contraseñas con `input()` por `getpass()`, se unificó el mensaje de error (`"Credenciales inválidas"`) para evitar enumeración de usuarios y se implementó bloqueo temporal de 1 minuto tras 3 intentos fallidos.
+* **Validación y protección de datos (`menu_base.py`):** Se incorporaron validadores tipados (`pedir_entero`, `pedir_decimal` con `Decimal` finito, `pedir_fecha`), manejo de cancelación con `Ctrl+C` y ocultamiento automático de campos sensibles (`password_hash`, `documento_identidad`, `telefono`) en los listados.
+* **Integridad transaccional e histórica (`menu_cliente.py`):** Se envolvió la creación de reservas y el descuento de cupos en transacciones atómicas (`BEGIN IMMEDIATE`), se restringió el rango reservable (de mañana a 2 meses) y se agregó `snapshot_paquete` en JSON para congelar tarifas e itinerarios contratados.
+* **Control de autorización (`menu_cliente.py` y `menu_administrador.py`):** Se restringió la consulta de avance únicamente a reservas activas del cliente autenticado y se protegió la gestión de cuentas para impedir desactivar la propia cuenta o al último administrador activo.
+```[cite: 138, 139]
 ```

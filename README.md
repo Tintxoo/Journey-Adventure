@@ -2,19 +2,32 @@
 
 ## Requisitos
 
-Se requiere Python 3.10 o posterior y el módulo estándar `sqlite3` (incluido
-normalmente con Python). El programa no tiene dependencias de terceros;
-`requirements.txt` lo documenta para la instalación del entorno.
+Se requiere Python 3.10 o posterior. Instala las dependencias con
+`python -m pip install -r requirements.txt`.
+
+SQLite sigue disponible como motor predeterminado. Para conectar MySQL, inicia
+un servidor MySQL local, copia `.env_example` a `.env` y ajusta las credenciales
+de `MYSQL_*`. En WampServer selecciona el motor activo y usa el puerto mostrado
+por WAMP (MariaDB suele usar `3307`; MySQL suele usar `3306`). El usuario
+configurado debe poder crear la base de datos
+`journey_adventure`; el programa crea el esquema al iniciar. Después ejecuta
+`python -m src.main`. Las credenciales de ejemplo son solo para desarrollo:
+cámbialas y no compartas el archivo `.env`.
+
+`DB_ENGINE=sqlite` selecciona SQLite (por defecto) y `DB_ENGINE=mysql` selecciona
+MySQL. Para SQLite se puede cambiar la ruta mediante `SQLITE_PATH`.
 
 ## Dominio y persistencia
 
 Las entidades del diagrama UML están en `src/dominio` y sus operaciones CRUD
-se realizan mediante `RepositorioSQLite`, en `src/persistencia`. La base de
-datos y su esquema están definidos en `src/persistencia/crear_db.py`; también
-se puede crear por separado con `python -m src.persistencia.crear_db`. El
-repositorio inicializa el esquema automáticamente y guarda por defecto en
+se realizan mediante `RepositorioSQLite` o `RepositorioMySQL`, en
+`src/persistencia`. El esquema SQLite está definido en
+`src/persistencia/crear_db.py`; también se puede crear por separado con
+`python -m src.persistencia.crear_db`. El repositorio SQLite inicializa el
+esquema automáticamente y guarda por defecto en
 `data/journey_adventure.sqlite3`. Se puede proporcionar otra ruta o usar
-`":memory:"` para una base temporal.
+`":memory:"` para una base temporal. MySQL crea la base de datos y su esquema
+al iniciar si las credenciales tienen permiso para hacerlo.
 
 ```python
 from src.dominio import Rol

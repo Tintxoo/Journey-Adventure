@@ -1,2 +1,4 @@
-Python 3.10
+# Python 3.10 or later
+mysql-connector-python>=9.0,<10
+python-dotenv>=1.0,<2.0
 

@@ -1,4 +1,5 @@
 from .crear_db import crear_base_datos
+from .repositorio_mysql import RepositorioMySQL
 from .repositorio_sqlite import RepositorioSQLite
 from .base_dao import BaseDAO
 from .actividad_paquete_dao import ActividadPaqueteDAO
@@ -20,6 +21,7 @@ __all__ = [
     "PasajeroDAO",
     "ReservaDAO",
     "RepositorioSQLite",
+    "RepositorioMySQL",
     "RolDAO",
     "UsuarioDAO",
     "crear_base_datos",

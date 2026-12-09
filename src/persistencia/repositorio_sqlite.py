@@ -1,7 +1,7 @@
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import fields, replace
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from types import UnionType
@@ -375,7 +375,13 @@ class RepositorioSQLite:
         if tipo is Decimal:
             return Decimal(valor)
         if tipo is datetime:
+            if isinstance(valor, datetime):
+                return (
+                    valor
+                    if valor.tzinfo is not None
+                    else valor.replace(tzinfo=timezone.utc)
+                )
             return datetime.fromisoformat(valor)
         if tipo is date:
-            return date.fromisoformat(valor)
+            return valor if isinstance(valor, date) else date.fromisoformat(valor)
         return valor

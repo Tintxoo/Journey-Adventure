@@ -134,14 +134,6 @@ cambiarse o eliminarse antes de usar datos reales.
 El administrador también puede activar/desactivar y desbloquear usuarios, y
 editar o eliminar actividades del itinerario. Tres intentos fallidos bloquean
 la cuenta durante un minuto; el administrador puede desbloquearla manualmente.
-
-Para producción configura antes de iniciar:
-
-```powershell
-$env:VIAJES_AVENTURA_ADMIN_EMAIL="admin@tudominio.cl"
-$env:VIAJES_AVENTURA_ADMIN_PASSWORD="UnaClaveSegura123!"
-py -m src.main
-
 ## Uso crítico de Inteligencia Artificial
 
 Durante el desarrollo del proyecto se utilizaron herramientas de IA generativa como apoyo específico para estructurar los menús de consola (`src/presentacion/`). Cada propuesta sugerida fue auditada línea por línea, aplicando las siguientes mejoras técnicas y de seguridad:
@@ -151,4 +143,10 @@ Durante el desarrollo del proyecto se utilizaron herramientas de IA generativa c
 * **Integridad transaccional e histórica (`menu_cliente.py`):** Se envolvió la creación de reservas y el descuento de cupos en transacciones atómicas (`BEGIN IMMEDIATE`), se restringió el rango reservable (de mañana a 2 meses) y se agregó `snapshot_paquete` en JSON para congelar tarifas e itinerarios contratados.
 * **Control de autorización (`menu_cliente.py` y `menu_administrador.py`):** Se restringió la consulta de avance únicamente a reservas activas del cliente autenticado y se protegió la gestión de cuentas para impedir desactivar la propia cuenta o al último administrador activo.
 ```[cite: 138, 139]
+Para producción configura antes de iniciar:
+
+```powershell
+$env:VIAJES_AVENTURA_ADMIN_EMAIL="admin@tudominio.cl"
+$env:VIAJES_AVENTURA_ADMIN_PASSWORD="UnaClaveSegura123!"
+py -m src.main
 ```
